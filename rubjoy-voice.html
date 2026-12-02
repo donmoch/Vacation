@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubjoy Voice Control</title>
+<style>
+  :root { --bg:#14151a; --card:#1d1f26; --line:#2c2f39; --text:#e8e9ee; --dim:#9a9db0; --acc:#7c8cff; --stop:#e5484d; --ok:#3fb67a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:980px; margin:0 auto; padding:20px; display:grid; grid-template-columns: 1fr 300px; gap:16px; }
+  @media (max-width:900px){ main{ grid-template-columns:1fr; } }
+  /* Touch-friendly (iPad): big targets, no double-tap zoom, 16px inputs so iOS doesn't zoom in */
+  button { min-height:44px; touch-action:manipulation; }
+  input[type=text], input[type=password], select, textarea { font-size:16px; }
+  input[type=range] { height:32px; }
+  .quick button { flex:1 1 30%; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--dim); margin:8px 0 3px; }
+  input[type=text], input[type=password], select, textarea { width:100%; background:#111216; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:inherit; }
+  textarea { min-height:70px; resize:vertical; }
+  input[type=range] { width:100%; }
+  button { background:#2a2d38; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.on { background:var(--ok); border-color:var(--ok); color:#fff; }
+  #stopBtn { width:100%; background:var(--stop); border-color:var(--stop); color:#fff; font-size:22px; font-weight:700; padding:18px; border-radius:12px; margin-bottom:16px; position:sticky; top:8px; z-index:10; box-shadow:0 4px 16px rgba(0,0,0,.4); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .status { font-size:13px; color:var(--dim); }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#555; margin-right:6px; }
+  .dot.ok { background:var(--ok); }
+  #log { height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }
+  .msg { padding:8px 11px; border-radius:10px; max-width:85%; }
+  .msg.user { align-self:flex-end; background:#2f3550; }
+  .msg.ai { align-self:flex-start; background:#262933; }
+  .msg.sys { align-self:center; color:var(--dim); font-size:12px; }
+  #sim { height:220px; width:60px; margin:6px auto; background:#111216; border:1px solid var(--line); border-radius:10px; position:relative; }
+  #simLimits { position:absolute; left:0; right:0; background:rgba(124,140,255,.12); }
+  #simHead { position:absolute; left:6px; right:6px; height:14px; border-radius:7px; background:var(--acc); transform:translateY(50%); }
+  #now { text-align:center; font-size:14px; }
+  .pats button { flex:1 1 45%; }
+  small { color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <div class="card">
+      <h1>Rubjoy Voice Control</h1>
+      <div class="status">Talk to it, and it picks and adjusts the motion pattern. Say <b>"stop"</b> at any time, or press the space bar, to stop right away.</div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Conversation</h2>
+        <div class="row">
+          <button id="micBtn" class="primary">🎤 Start talking</button>
+          <label class="row" style="margin:0"><input type="checkbox" id="speakOn" checked> Speak replies</label>
+        </div>
+      </div>
+      <div id="log" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:10px">
+        <input type="text" id="typeBox" placeholder="…or type here and press Enter" style="flex:1">
+        <button id="sendBtn">Send</button>
+      </div>
+      <div class="status" id="dictateHint" style="display:none;margin-top:6px">On iPad: tap the box, then the 🎤 on the keyboard to speak. Tap Send (or return) when done.</div>
+      <div class="row quick" style="margin-top:10px">
+        <button data-q="slower">Slower</button>
+        <button data-q="faster">Faster</button>
+        <button data-q="less">Less range</button>
+        <button data-q="more">More range</button>
+        <button data-q="hold">Just like that</button>
+        <button data-q="close">I'm close</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Your audio lines</h2>
+      <div class="status">Write your own lines for each pattern, one per line. While that pattern plays, it reads one at random, never the same one twice in a row. Saved in this browser.</div>
+      <label>Pattern</label>
+      <select id="lineKey">
+        <option value="slow_build">Slow build</option>
+        <option value="base_focus">Base focus</option>
+        <option value="base_random">Base random</option>
+        <option value="gentle_wave">Gentle wave</option>
+        <option value="hold">Hold still</option>
+        <option value="edge">Edging: building up</option>
+        <option value="edge_backoff">Edging: backing off</option>
+        <option value="finish">Finish</option>
+        <option value="hand_off">Hand off</option>
+        <option value="cool_down">Cool down</option>
+      </select>
+      <label>Lines (one per line)</label>
+      <textarea id="lineText" style="min-height:140px" placeholder="Type your lines here, one per line."></textarea>
+      <label>Audio clips for this pattern (e.g. from ElevenLabs): <span id="clipCount"></span></label>
+      <input type="file" id="clipFile" accept="audio/*,.mp3,.m4a,.wav" multiple>
+      <div id="clipList"></div>
+      <div class="status" id="clipStatus">Clips are mixed in at random with your typed lines. They're saved in this browser on this device.</div>
+      <div class="row" style="margin-top:6px">
+        <button id="lineTest">▶ Play a random line or clip</button>
+        <span class="status" id="lineCount"></span>
+      </div>
+      <label>Read a line about every <span id="gapV"></span> (0 = only when the pattern starts)</label>
+      <input type="range" id="lineGap" min="0" max="60" value="15">
+      <div class="row">
+        <div style="flex:2"><label>Voice</label><select id="voice"></select></div>
+        <div style="flex:1"><label>Rate <span id="rateV"></span></label><input type="range" id="rate" min="60" max="130" value="95"></div>
+        <div style="flex:1"><label>Pitch <span id="pitchV"></span></label><input type="range" id="pitch" min="50" max="150" value="100"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Setup</h2>
+      <label>Mistral API key (stays in this browser only)</label>
+      <input type="password" id="apiKey" placeholder="paste key from console.mistral.ai">
+      <label>Mistral model</label>
+      <input type="text" id="model" value="mistral-small-latest">
+      <label>Personality / instructions for the AI (optional, edit freely)</label>
+      <textarea id="persona">Warm, relaxed and attentive. Keep replies to one or two short sentences, since they are spoken aloud. Check in now and then about how the pace feels.</textarea>
+      <label>Device connection</label>
+      <div class="row">
+        <button id="bleBtn" class="primary">Connect Rubjoy (Bluetooth)</button>
+      </div>
+      <div class="status" style="margin-top:6px"><span id="bleDot" class="dot"></span><span id="bleStatus">Not connected. Simulator only.</span></div>
+      <details style="margin-top:10px">
+        <summary class="status">Advanced: send through Ayva WebSocket Hub instead</summary>
+        <div class="row" style="margin-top:6px">
+          <input type="text" id="wsUrl" value="ws://localhost:8080" style="flex:1">
+          <button id="connectBtn">Connect</button>
+        </div>
+        <div class="status" style="margin-top:6px"><span id="wsDot" class="dot"></span><span id="wsStatus">Not connected.</span></div>
+      </details>
+    </div>
+  </section>
+
+  <aside>
+    <button id="stopBtn">STOP</button>
+
+    <div class="card">
+      <h2>Now playing</h2>
+      <div id="sim"><div id="simLimits"></div><div id="simHead"></div></div>
+      <div id="now">Stopped</div>
+      <div class="status" id="mods" style="text-align:center"></div>
+      <button id="lockBtn" style="width:100%;margin-top:10px;font-weight:700">Hold this rhythm</button>
+      <small>Keeps repeating what it's doing right now. Or say "just like that" or "right there".</small>
+    </div>
+
+    <div class="card">
+      <h2>Position presets</h2>
+      <small>Saves your safety limits, reverse direction and tilt for each position.</small>
+      <select id="presetSel" style="margin-top:8px">
+        <option>Sitting</option><option>Lying down</option><option>Standing</option><option>Standing, sideways</option>
+      </select>
+      <div class="row" style="margin-top:8px">
+        <button id="presetLoad" style="flex:1">Load</button>
+        <button id="presetSave" style="flex:1">Save current</button>
+      </div>
+      <div class="status" id="presetStatus" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Patterns</h2>
+      <div class="row pats">
+        <button data-p="slow_build">Slow build</button>
+        <button data-p="base_focus">Base focus</button>
+        <button data-p="base_random">Base random</button>
+        <button data-p="gentle_wave">Gentle wave</button>
+        <button data-p="hold">Hold still</button>
+        <button data-p="edge">Edging</button>
+        <button data-p="cool_down">Cool down</button>
+        <button data-p="finish" style="font-weight:700">Finish</button>
+        <button data-p="intense_finish" style="font-weight:700">Intense finish</button>
+        <button data-p="hand_off" style="font-weight:700">Hand off</button>
+      </div>
+      <small>Hand off eases to a stop at the base and tells you to finish by hand.</small>
+      <h2 style="margin-top:14px">Edging</h2>
+      <button id="closeBtn" style="width:100%;font-weight:700;padding:12px">I'm close (back off)</button>
+      <small>Or say "close" or "almost." It backs off right away, without waiting for the AI.</small>
+      <label>Back off for: <span id="backoffV"></span></label>
+      <input type="range" id="backoff" min="15" max="120" value="30">
+      <label>Edges before it moves on: <span id="edgesV"></span></label>
+      <input type="range" id="edgesMax" min="0" max="8" value="3">
+      <label>Then go to</label>
+      <select id="edgeThen"><option value="finish">Finish (device)</option><option value="hand_off">Hand off (finish by hand)</option></select>
+      <div class="status" id="edgeCount" style="margin-top:6px">Edges this session: 0</div>
+      <h2 style="margin-top:14px">Tilt &amp; pivot</h2>
+      <small>Layers on top of any pattern.</small>
+      <div class="row pats tilts" style="margin-top:6px">
+        <button data-t="none">Straight</button>
+        <button data-t="rock">Rock side to side</button>
+        <button data-t="gyrate">Gyrate (circles)</button>
+        <button data-t="left">Lean left</button>
+        <button data-t="right">Lean right</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Safety limits</h2>
+      <small>The AI can never go outside these limits.</small>
+      <label>Lowest position: <span id="minV"></span></label>
+      <input type="range" id="minPos" min="0" max="50" value="0">
+      <label>Highest position: <span id="maxV"></span></label>
+      <input type="range" id="maxPos" min="50" max="100" value="100">
+      <label>Fastest move allowed: <span id="durV"></span></label>
+      <input type="range" id="minDur" min="15" max="100" value="35">
+      <label>Most tilt allowed: <span id="tiltV"></span></label>
+      <input type="range" id="tiltMax" min="0" max="100" value="60">
+      <label class="row" style="margin-top:10px"><input type="checkbox" id="invert"> Reverse direction (if "base" works at the top)</label>
+      <label class="row" style="margin-top:6px"><input type="checkbox" id="partner"> Partner mode</label>
+      <small>Caps speed at a human-like pace and adds natural unevenness, so you don't get used to machine precision.</small>
+    </div>
+  </aside>
+</main>
+
+<script>
+// ------------------------------------------------------------------
+// Settings (saved in this browser)
+// ------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('rj_' + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('rj_' + k, v); } catch {} }
+};
+['apiKey','model','persona','wsUrl','minPos','maxPos','minDur','tiltMax'].forEach(id => {
+  const el = $(id); el.value = store.get(id, el.value);
+  el.addEventListener('change', () => store.set(id, el.value));
+});
+['invert','partner'].forEach(id => {
+  $(id).checked = store.get(id, 'false') === 'true';
+  $(id).addEventListener('change', () => { store.set(id, $(id).checked); updateNow(); });
+});
+
+function limits() {
+  return {
+    min: +$('minPos').value / 100,
+    max: +$('maxPos').value / 100,
+    minDur: +$('minDur').value / 100,
+    tiltMax: +$('tiltMax').value / 100,
+    invert: $('invert').checked,
+    partner: $('partner').checked
+  };
+}
+function showLimits() {
+  const L = limits();
+  $('minV').textContent = Math.round(L.min * 100) + '%';
+  $('maxV').textContent = Math.round(L.max * 100) + '%';
+  $('durV').textContent = L.minDur.toFixed(2) + ' s per move (max ' + Math.round(60 / (2 * L.minDur)) + ' strokes/min)';
+  $('tiltV').textContent = Math.round(L.tiltMax * 100) + '%';
+  $('simLimits').style.bottom = (L.min * 100) + '%';
+  $('simLimits').style.top = (100 - L.max * 100) + '%';
+}
+['minPos','maxPos','minDur','tiltMax'].forEach(id => $(id).addEventListener('input', showLimits));
+showLimits();
+
+// ------------------------------------------------------------------
+// Patterns — the three earlier scripts, plus "gentle wave" and "hold".
+// Each yields [position 0..1 (0 = base), seconds].
+// ------------------------------------------------------------------
+const rand = (a, b) => a + Math.random() * (b - a);
+const PATTERNS = {
+  slow_build: { name: 'Slow build', *gen() {
+    for (let i = 0; i < 4; i++) { yield [0.3, 1.5]; yield [0.7, 1.5]; }
+    for (let d = 1.2; d >= 0.5; d -= 0.1) { yield [0, d]; yield [1, d]; }
+    for (let i = 0; i < 10; i++) { yield [0, 0.5]; yield [1, 0.5]; }
+    yield [0.5, 2];
+  }},
+  base_focus: { name: 'Base focus', *gen() {
+    const LOW = 0, HIGH = 0.25;
+    yield [LOW, 1.5];
+    for (let i = 0; i < 8; i++)  { yield [HIGH, 0.6];  yield [LOW, 0.6]; }
+    for (let i = 0; i < 12; i++) { yield [HIGH, 0.35]; yield [LOW, 0.35]; }
+    for (let i = 0; i < 16; i++) { yield [0.12, 0.2];  yield [LOW, 0.2]; }
+    yield [LOW, 1];
+  }},
+  base_random: { name: 'Base random', *gen() {
+    const LOW = 0;
+    yield [LOW, 1.5];
+    for (let i = 0; i < 10; i++) { const d = rand(0.45, 0.75); yield [rand(0.15, 0.3), d]; yield [LOW, d]; }
+    for (let i = 0; i < 14; i++) {
+      const d = rand(0.25, 0.45); yield [rand(0.12, 0.28), d]; yield [LOW, d];
+      if (Math.random() < 0.15) yield [LOW, rand(0.4, 0.9)];
+    }
+    for (let b = 0; b < 4; b++) {
+      const h = rand(0.08, 0.16), d = rand(0.15, 0.25), n = Math.floor(rand(4, 9));
+      for (let i = 0; i < n; i++) { yield [h, d]; yield [LOW, d]; }
+      yield [LOW, rand(0.3, 0.7)];
+    }
+    yield [LOW, 1];
+  }},
+  gentle_wave: { name: 'Gentle wave', *gen() {
+    for (let i = 0; i < 6; i++) { yield [rand(0.55, 0.8), rand(1.4, 2.0)]; yield [rand(0.05, 0.2), rand(1.4, 2.0)]; }
+  }},
+  hold: { name: 'Hold still', *gen() { while (true) yield [null, 1]; } },
+  edge: { name: 'Edging', *gen() {
+    // Builds over about a minute to fast full strokes and stays there,
+    // until you say "close". Then it backs off to slow, short movements
+    // near the base for the back-off time, and builds again.
+    while (true) {
+      if (performance.now() < engine.backoffUntil) {
+        const d = rand(1.1, 1.6);
+        yield [rand(0.08, 0.2), d]; yield [0, d];
+      } else {
+        const t = Math.min(1, (performance.now() - engine.buildStart) / 60000); // 0 → 1 over 60 s
+        const d = 1.1 - 0.75 * t * rand(0.9, 1.1);
+        const top = 0.3 + 0.7 * t;
+        yield [rand(top * 0.85, top), d]; yield [0, d];
+      }
+    }
+  }},
+  cool_down: { name: 'Cool down', *gen() {
+    // Slow, gentle and getting smaller, then rests at the base.
+    for (let i = 0; i < 10; i++) {
+      const h = 0.35 * (1 - i / 10), d = 1.4 + i * 0.12;
+      yield [h, d]; yield [0, d];
+    }
+    while (true) yield [0, 2];
+  }},
+  hand_off: { name: 'Hand off', once: true, *gen() {
+    // Eases down to a stop at the base over ~10 s; then it's your turn.
+    for (let i = 0; i < 4; i++) {
+      const d = 1.0 + i * 0.4;
+      yield [0.3 * (1 - i / 4), d]; yield [0, d];
+    }
+    yield [0, 1.5];
+  }},
+  intense_finish: { name: 'Intense finish', *gen() {
+    // Steps up in stages (about 8 s each) to the fastest speed your limit
+    // allows, full length, with gyrating tilt. Never past your safety limits.
+    for (const d of [0.45, 0.35, 0.25, 0.01]) {
+      const n = Math.ceil(8 / (2 * Math.max(d, limits().minDur)));
+      for (let i = 0; i < n; i++) { yield [0, d]; yield [1, d]; }
+    }
+    while (true) { yield [0, 0.01]; yield [rand(0.92, 1), 0.01]; }
+  }},
+  finish: { name: 'Finish', *gen() {
+    // Quick ramp up, then fast full-length movement that keeps going.
+    // Still limited by your safety settings (range and fastest move).
+    for (let d = 0.6; d > 0.3; d -= 0.05) { yield [0, d]; yield [1, d]; }
+    while (true) { const d = rand(0.22, 0.3); yield [0, d]; yield [rand(0.9, 1), d]; }
+  }}
+};
+
+// ------------------------------------------------------------------
+// Motion engine
+// ------------------------------------------------------------------
+const engine = {
+  pattern: null, iter: null, token: 0,
+  speed: 1.0,   // AI-adjustable: 0.5 (slower) .. 1.5 (faster)
+  range: 1.0,   // AI-adjustable: 0.2 (stays near base) .. 1.0 (full)
+  pos: 0.5,     // last commanded position (0..1 within limits, before invert)
+  from: 0.5, moveStart: 0, moveDur: 0,
+
+  tilt: 'none', // none | rock | gyrate | left | right
+  roll: 0.5,    // smoothed tilt, 0 = full left, 0.5 = straight, 1 = full right
+
+  current() { // estimated position right now
+    if (!this.moveDur) return this.pos;
+    const t = Math.min(1, (performance.now() - this.moveStart) / (this.moveDur * 1000));
+    return this.from + (this.pos - this.from) * (0.5 - Math.cos(Math.PI * t) / 2);
+  },
+
+  // Tilt target for this instant; smoothed so changes never jerk.
+  updateRoll() {
+    let target = 0.5;
+    const now = performance.now();
+    if (!this.pattern) target = this.roll;                       // stopped: stay put
+    else if (this.tilt === 'left')  target = 0.15;
+    else if (this.tilt === 'right') target = 0.85;
+    else if (this.tilt === 'rock')  target = 0.5 + 0.45 * Math.sin(2 * Math.PI * now / (2600 / this.speed));
+    else if (this.tilt === 'gyrate' && this.moveDur) {
+      // Lean in the direction of travel, strongest mid-move: a circular motion.
+      const t = Math.min(1, (now - this.moveStart) / (this.moveDur * 1000));
+      const dir = Math.sign(this.pos - this.from);
+      target = 0.5 + 0.45 * dir * Math.sin(Math.PI * t);
+    }
+    this.roll += (target - this.roll) * 0.12;
+    return this.roll;
+  },
+
+  setTilt(mode) {
+    if (!['none','rock','gyrate','left','right'].includes(mode)) return;
+    this.tilt = mode; updateNow();
+  },
+
+  play(key) {
+    if (!PATTERNS[key]) return;
+    if (key === 'finish') { this.range = 1; this.speed = Math.max(this.speed, 1); }
+    if (key === 'intense_finish') { this.range = 1; this.speed = Math.max(this.speed, 1); this.tilt = 'gyrate'; }
+    if (key === 'edge' && this.pattern !== 'edge') {
+      this.range = 1; this.edges = 0; this.backoffUntil = 0; this.buildStart = performance.now();
+      updateEdges();
+    }
+    const changed = key !== this.pattern;
+    this.pattern = key; this.iter = PATTERNS[key].gen();
+    this.locked = false; this.recent = []; this.handMode = false;
+    const my = ++this.token;
+    updateNow();
+    if (changed && key !== 'hand_off') lines.onPattern(key);
+    this.loop(my);
+  },
+
+  edges: 0, backoffUntil: 0, buildStart: 0, edgeTimer: null,
+  locked: false, recent: [], savedIter: null, handMode: false,
+
+  // Hold this rhythm: keep repeating the last few moves exactly.
+  lock() {
+    if (!this.pattern || this.locked) return false;
+    const seq = this.recent.filter(s => s[0] !== null).slice(-4);
+    if (seq.length < 2) return false;
+    this.savedIter = this.iter;
+    this.iter = (function* () { while (true) for (const s of seq) yield s; })();
+    this.locked = true; updateNow();
+    return true;
+  },
+  unlock() {
+    if (!this.locked) return;
+    this.iter = this.savedIter; this.locked = false; updateNow();
+  },
+
+  // End of the hand-off: device stops, voice keeps going with your hand-off lines.
+  handOffDone() {
+    this.stop();
+    this.handMode = true; updateNow();
+    if (!lines.play(lines.pick('hand_off'))) say('Your turn. Take it from here.', false);
+    lines.schedule();
+    addMsg('sys', 'Device stopped. Your turn. Lines keep playing until you say stop.');
+  },
+
+  // "I'm close": back off now, then rebuild (or finish after enough edges).
+  close() {
+    if (this.pattern !== 'edge') { this.play('edge'); }
+    const secs = +$('backoff').value;
+    this.edges++; updateEdges();
+    this.backoffUntil = performance.now() + secs * 1000;
+    this.iter = PATTERNS.edge.gen();           // switch to the back-off moves right away
+    this.locked = false; this.recent = [];
+    const my = ++this.token; this.loop(my);
+    window.speechSynthesis && speechSynthesis.cancel(); clips.stop();
+    lines.play(lines.pick('edge_backoff'), true);
+    addMsg('sys', 'Backing off (edge ' + this.edges + ').');
+    clearTimeout(this.edgeTimer);
+    this.edgeTimer = setTimeout(() => {
+      if (this.pattern !== 'edge') return;
+      const max = +$('edgesMax').value;
+      if (max && this.edges >= max) {
+        const next = $('edgeThen').value;
+        addMsg('sys', 'That was edge ' + this.edges + '. Going to ' + PATTERNS[next].name + '.');
+        this.play(next);
+      }
+      else { this.buildStart = performance.now(); addMsg('sys', 'Building up again.'); lines.speak('edge'); }
+    }, secs * 1000);
+  },
+
+  stop() {
+    clearTimeout(this.edgeTimer);
+    this.token++; this.pattern = null; this.iter = null;
+    this.locked = false; this.recent = []; this.handMode = false;
+    const here = this.current();
+    this.pos = here; this.from = here; this.moveDur = 0; // device holds where it is
+    updateNow();
+  },
+
+  async loop(my) {
+    while (my === this.token) {
+      let step = this.iter.next();
+      if (step.done) {
+        if (PATTERNS[this.pattern].once) { this.handOffDone(); return; }
+        this.iter = PATTERNS[this.pattern].gen(); step = this.iter.next(); // loop forever
+      }
+      let [to, secs] = step.value;
+      if (!this.locked) { this.recent.push([to, secs]); if (this.recent.length > 8) this.recent.shift(); }
+      const L = limits();
+      let dur = Math.max(L.minDur, secs / this.speed);
+      let pause = 0;
+      if (L.partner) {
+        // Human-like: no faster than ~0.45 s per move, uneven timing and depth, tiny pauses.
+        dur = Math.max(dur, 0.45) * rand(0.85, 1.15);
+        if (to !== null) to = to + rand(-0.04, 0.04);
+        if (Math.random() < 0.06) pause = rand(0.15, 0.4);
+      }
+      if (to !== null) {
+        const scaled = Math.min(1, Math.max(0, to * this.range));
+        const target = L.min + scaled * (L.max - L.min);
+        this.from = this.current(); this.pos = target;
+        this.moveStart = performance.now(); this.moveDur = dur;
+      }
+      await new Promise(r => setTimeout(r, (dur + pause) * 1000));
+    }
+  }
+};
+
+// ------------------------------------------------------------------
+// Device output.
+// Direct Bluetooth uses the same protocol as Ayva WebSocket Hub's
+// Rubjoy support: BLE device "Bluno", service 0xDFB0, characteristic
+// 0xDFB1, text commands "P <left> <right>" in the range 400–1600.
+// The device just goes to each position it's sent, so we stream
+// smoothly interpolated positions ~40 times a second, like Ayva does.
+// ------------------------------------------------------------------
+const RUBJOY_SERVICE = '0000dfb0-0000-1000-8000-00805f9b34fb';
+const RUBJOY_CHAR    = '0000dfb1-0000-1000-8000-00805f9b34fb';
+const enc = new TextEncoder();
+
+const device = {
+  ws: null, bleDev: null, bleChar: null, writing: false, last: -1,
+
+  async connectBle() {
+    if (!navigator.bluetooth) {
+      setBle(false, 'Bluetooth isn\'t available here. Open this page in Chrome on your Mac.');
+      return;
+    }
+    try {
+      setBle(false, 'Choose "Bluno" in the Bluetooth window…');
+      const dev = await navigator.bluetooth.requestDevice({
+        filters: [{ name: 'Bluno' }, { services: [RUBJOY_SERVICE] }],
+        optionalServices: [RUBJOY_SERVICE]
+      });
+      const server = await dev.gatt.connect();
+      const svc = await server.getPrimaryService(RUBJOY_SERVICE);
+      this.bleChar = await svc.getCharacteristic(RUBJOY_CHAR);
+      this.bleDev = dev;
+      dev.addEventListener('gattserverdisconnected', () => {
+        this.bleChar = null; this.bleDev = null;
+        engine.stop(); setBle(false, 'Rubjoy disconnected. Movement stopped.');
+      });
+      await this.bleWrite('ED 0');   // no extra easing on the device
+      this.last = -1;
+      this.output(engine.current(), engine.roll);  // go to the current position
+      setBle(true, 'Rubjoy connected');
+    } catch (e) {
+      setBle(false, e.name === 'NotFoundError' ? 'No device chosen.' : 'Could not connect: ' + e.message);
+    }
+  },
+
+  async bleWrite(text) {
+    if (!this.bleChar) return;
+    // Some iPad Bluetooth browsers only support writeValue; use whichever exists.
+    const c = this.bleChar, data = enc.encode(text + '\r\n');
+    try {
+      if (c.writeValueWithoutResponse) await c.writeValueWithoutResponse(data);
+      else await c.writeValue(data);
+    } catch {}
+  },
+
+  // Send stroke position (0 = base, 1 = top) and tilt (0..1, 0.5 = straight)
+  // to whatever is connected. The Rubjoy's two motors move together for
+  // stroke and in opposite directions for tilt (same mapping as Ayva's).
+  output(pos, roll) {
+    const L = limits();
+    const p = Math.min(1, Math.max(0, L.invert ? 1 - pos : pos));
+    const r = 0.5 + (Math.min(1, Math.max(0, roll)) - 0.5) * L.tiltMax;
+    if (Math.abs(p - this.last) < 0.002 && Math.abs(r - this.lastR) < 0.002) return;
+    this.last = p; this.lastR = r;
+    if (this.bleChar && !this.writing) {
+      const base = Math.round((1 - p) * 1200) + 400;
+      const diff = Math.round(200 * (r * 2 - 1));
+      const clampP = v => Math.min(1600, Math.max(400, v));
+      this.writing = true;
+      this.bleWrite('P ' + clampP(base - diff) + ' ' + clampP(base + diff)).finally(() => { this.writing = false; });
+    }
+    if (this.ws && this.ws.readyState === 1) {
+      const t = v => String(Math.round(v * 9999)).padStart(4, '0');
+      this.ws.send('L0' + t(p) + 'I30 R1' + t(r) + 'I30\n');
+    }
+  },
+  lastR: -1,
+
+  connect() {
+    const url = $('wsUrl').value.trim();
+    try { this.ws && this.ws.close(); } catch {}
+    setWs(false, 'Connecting to ' + url + '…');
+    try { this.ws = new WebSocket(url); } catch (e) { setWs(false, 'Could not connect: ' + e.message); return; }
+    this.ws.onopen = () => setWs(true, 'Connected to ' + url);
+    this.ws.onclose = () => setWs(false, 'Disconnected. Simulator only.');
+    this.ws.onerror = () => setWs(false, 'Could not reach ' + url + '. Is the Ayva WebSocket Hub running?');
+  },
+};
+function setWs(ok, text) { $('wsDot').className = 'dot' + (ok ? ' ok' : ''); $('wsStatus').textContent = text; }
+function setBle(ok, text) {
+  $('bleDot').className = 'dot' + (ok ? ' ok' : ''); $('bleStatus').textContent = text;
+  $('bleBtn').textContent = ok ? 'Disconnect Rubjoy' : 'Connect Rubjoy (Bluetooth)';
+}
+$('connectBtn').onclick = () => device.connect();
+$('bleBtn').onclick = () => {
+  if (device.bleDev) { engine.stop(); device.bleDev.gatt.disconnect(); }
+  else device.connectBle();
+};
+
+// Stream the smoothed position to the device ~40 times per second.
+setInterval(() => device.output(engine.current(), engine.updateRoll()), 25);
+
+// Simulator animation
+(function anim() {
+  $('simHead').style.bottom = (engine.current() * 100) + '%';
+  $('simHead').style.transform = 'translateY(50%) rotate(' + ((engine.roll - 0.5) * 70 * limits().tiltMax) + 'deg)';
+  requestAnimationFrame(anim);
+})();
+function updateNow() {
+  $('now').textContent = engine.pattern ? PATTERNS[engine.pattern].name : 'Stopped';
+  const tiltNames = { none: 'Straight', rock: 'Rocking', gyrate: 'Gyrating', left: 'Leaning left', right: 'Leaning right' };
+  $('mods').textContent = 'Speed ' + Math.round(engine.speed * 100) + '% · Range ' + Math.round(engine.range * 100) + '% · ' + tiltNames[engine.tilt];
+  if (engine.locked) $('mods').textContent += ' · Rhythm held';
+  if (limits().partner) $('mods').textContent += ' · Partner mode';
+  if (engine.handMode) $('now').textContent = 'Your turn (by hand)';
+  $('lockBtn').textContent = engine.locked ? 'Release rhythm' : 'Hold this rhythm';
+  $('lockBtn').className = engine.locked ? 'on' : '';
+  document.querySelectorAll('.pats button[data-p]').forEach(b => b.classList.toggle('on', b.dataset.p === engine.pattern));
+  document.querySelectorAll('.tilts button').forEach(b => b.classList.toggle('on', b.dataset.t === engine.tilt));
+}
+updateNow();
+
+// Manual controls
+document.querySelectorAll('.pats button[data-p]').forEach(b => b.onclick = () => engine.play(b.dataset.p));
+document.querySelectorAll('.tilts button').forEach(b => b.onclick = () => engine.setTilt(b.dataset.t));
+$('stopBtn').onclick = () => { engine.stop(); window.speechSynthesis && speechSynthesis.cancel(); clips.stop(); addMsg('sys', 'Stopped.'); };
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+    e.preventDefault(); engine.stop(); addMsg('sys', 'Stopped (space bar).');
+  }
+});
+
+// ------------------------------------------------------------------
+// Conversation with Mistral
+// ------------------------------------------------------------------
+const history = [];
+function addMsg(who, text) {
+  const d = document.createElement('div'); d.className = 'msg ' + who; d.textContent = text;
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+
+function systemPrompt() {
+  return `You are a voice companion that also controls a motion device for an adult user, through a small set of preset patterns.
+Personality: ${$('persona').value}
+
+Available patterns:
+- slow_build: starts gentle and short, builds to faster full-length movement, then eases off
+- base_focus: short movements kept near the base (bottom) of the range
+- base_random: like base_focus but with random variation, pauses and bursts
+- gentle_wave: slow, long, relaxed movements
+- hold: hold still where it is
+- edge: edging practice. Builds up over about a minute; when the user says "close", the app itself backs off to slow movement at the base, then builds again. After a set number of edges it moves to finish automatically. Use when the user wants to edge, practise stamina or control, or last longer.
+- intense_finish: steps up in stages to the fastest allowed speed, full length, with gyrating tilt. Use only when the user asks for the intense or all-out finish.
+- finish: quick ramp up to fast, full-length movement that keeps going. Use when the user says they are ready to finish or asks to go all out (but if the current pattern is edge, "close" is handled by the app, not you).
+- cool_down: slow, gentle movement that gets smaller and comes to rest at the base. Use after finishing or when the user wants to wind down.
+- hand_off: eases to a stop at the base so the user finishes by hand. Use when they want to finish by hand or take over.
+
+Hold rhythm: the app can keep repeating exactly what it's doing now. Set "hold_rhythm" to true when the user wants it to keep doing exactly this, false when they want it to change or move on, or leave it out.
+- stop: stop completely
+
+The app also reads the user's own pre-written lines aloud while each pattern plays, so keep your replies short and don't talk over them.
+
+Adjustments:
+- speed: number from 0.5 (much slower) to 1.5 (much faster). 1.0 is normal.
+- range: number from 0.2 (stays very close to the base) to 1.0 (full range).
+- tilt: layered on top of any pattern. One of: "none" (straight), "rock" (tilts side to side), "gyrate" (circular, leans with each movement), "left", "right".
+
+Current state: pattern=${engine.pattern || 'stopped'}, speed=${engine.speed.toFixed(2)}, range=${engine.range.toFixed(2)}, tilt=${engine.tilt}.
+
+Interpret what the user says naturally ("slower", "a bit more", "stay near the bottom", "surprise me", "take a break"). Only change what they ask for; keep the rest as it is. If they are just chatting, keep the current pattern.
+Always reply with ONLY a JSON object, no other text:
+{"reply": "<what you say out loud, 1-2 short sentences>", "pattern": "<one of the pattern names above, or \\"keep\\">", "speed": <number>, "range": <number>, "tilt": "<none|rock|gyrate|left|right>", "hold_rhythm": <true|false, optional>}`;
+}
+
+let busy = false;
+async function handleUser(text) {
+  text = text.trim(); if (!text) return;
+  addMsg('user', text);
+
+  // Safety: "stop" is handled instantly, without waiting for the AI.
+  if (/\b(stop|halt|enough|red)\b/i.test(text)) {
+    engine.stop(); clips.stop(); addMsg('sys', 'Stopped.'); say('Stopped.');
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: '{"reply":"Stopped.","pattern":"stop","speed":' + engine.speed + ',"range":' + engine.range + '}' });
+    return;
+  }
+
+  // "Just like that" / "right there": hold the current rhythm instantly.
+  if (engine.pattern && /(just like that|right there|keep (doing )?that|stay like that)/i.test(text)) {
+    if (engine.lock()) { addMsg('sys', 'Holding this rhythm.'); }
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: '{"reply":"","pattern":"keep","hold_rhythm":true}' });
+    return;
+  }
+
+  // Edging: "close" / "almost" backs off instantly, without waiting for the AI.
+  if (engine.pattern === 'edge' && /\b(close|almost|nearly)\b/i.test(text)) {
+    engine.close();
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: '{"reply":"","pattern":"keep"}' });
+    return;
+  }
+
+  const key = $('apiKey').value.trim();
+  if (!key) { addMsg('sys', 'Add your Mistral API key in Setup first.'); return; }
+  if (busy) return; busy = true;
+
+  history.push({ role: 'user', content: text });
+  while (history.length > 20) history.shift();
+
+  try {
+    const res = await fetch('https://api.mistral.ai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify({
+        model: $('model').value.trim() || 'mistral-small-latest',
+        messages: [{ role: 'system', content: systemPrompt() }, ...history],
+        response_format: { type: 'json_object' },
+        temperature: 0.7
+      })
+    });
+    if (!res.ok) throw new Error('Mistral error ' + res.status + ': ' + (await res.text()).slice(0, 200));
+    const data = await res.json();
+    const raw = data.choices[0].message.content;
+    history.push({ role: 'assistant', content: raw });
+
+    let out; try { out = JSON.parse(raw); } catch { out = { reply: raw, pattern: 'keep' }; }
+    const clamp = (v, a, b, d) => (typeof v === 'number' && isFinite(v)) ? Math.min(b, Math.max(a, v)) : d;
+    engine.speed = clamp(out.speed, 0.5, 1.5, engine.speed);
+    engine.range = clamp(out.range, 0.2, 1.0, engine.range);
+    if (typeof out.tilt === 'string') engine.setTilt(out.tilt);
+    if (out.hold_rhythm === false) engine.unlock();
+    if (out.pattern === 'stop') engine.stop();
+    else if (PATTERNS[out.pattern] && out.pattern !== engine.pattern) engine.play(out.pattern);
+    if (out.hold_rhythm === true) engine.lock();
+    updateNow();
+
+    if (out.reply) { addMsg('ai', out.reply); say(out.reply); }
+  } catch (e) {
+    addMsg('sys', String(e.message || e));
+  } finally { busy = false; }
+}
+$('typeBox').addEventListener('keydown', e => { if (e.key === 'Enter') { handleUser(e.target.value); e.target.value = ''; } });
+
+// ------------------------------------------------------------------
+// Voice in (speech recognition) and voice out (speech synthesis)
+// ------------------------------------------------------------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false, speaking = false;
+
+// interrupt = true cuts off whatever is being said (used for AI replies).
+function say(text, interrupt = true) {
+  if (!$('speakOn').checked || !window.speechSynthesis || !text) return;
+  if (interrupt) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = speechSynthesis.getVoices().find(v => v.name === $('voice').value);
+  if (v) u.voice = v;
+  u.rate = +$('rate').value / 100;
+  u.pitch = +$('pitch').value / 100;
+  speaking = true;
+  u.onend = u.onerror = () => { speaking = speechSynthesis.speaking; };
+  speechSynthesis.speak(u);
+}
+
+// ------------------------------------------------------------------
+// Your audio lines: one list per pattern, read at random.
+// ------------------------------------------------------------------
+const lines = {
+  lastSaid: {}, nextAt: 0,
+  list(key) {
+    return store.get('lines_' + key, '').split('\n').map(s => s.trim()).filter(Boolean);
+  },
+  // Picks at random from your typed lines AND your audio clips for this stage,
+  // never the same one twice in a row. Returns {text} or {clip}, or null.
+  pick(key) {
+    const all = this.list(key).map(t => ({ text: t, id: 't:' + t }))
+      .concat((clips.byKey[key] || []).map(c => ({ clip: c, id: 'c:' + c.id })));
+    if (!all.length) return null;
+    const choices = all.length > 1 ? all.filter(x => x.id !== this.lastSaid[key]) : all;
+    const item = choices[Math.floor(Math.random() * choices.length)];
+    this.lastSaid[key] = item.id;
+    return item;
+  },
+  play(item, interrupt = false) {
+    if (!item) return false;
+    if (item.clip) clips.play(item.clip, interrupt);
+    else say(item.text, interrupt);
+    return true;
+  },
+  speak(key) {
+    if (!clips.playing) this.play(this.pick(key));   // text is queued after anything being said
+    this.schedule();
+  },
+  schedule() {
+    const gap = +$('lineGap').value;
+    // Add ±30% variety so it doesn't feel like a metronome.
+    this.nextAt = gap ? performance.now() + gap * 1000 * rand(0.7, 1.3) : Infinity;
+  },
+  onPattern(key) {
+    // Give an AI reply a moment to start first, then queue the line.
+    setTimeout(() => { if (engine.pattern === key) this.speak(lineKeyNow()); }, 400);
+  }
+};
+function lineKeyNow() {
+  if (engine.handMode) return 'hand_off';
+  if (engine.pattern === 'edge' && performance.now() < engine.backoffUntil) return 'edge_backoff';
+  if (engine.pattern === 'intense_finish') return 'finish';   // uses your Finish lines
+  return engine.pattern;
+}
+setInterval(() => {
+  const active = (engine.pattern && engine.pattern !== 'hand_off') || engine.handMode;
+  if (active && performance.now() >= lines.nextAt && !clips.playing && !(window.speechSynthesis && speechSynthesis.speaking)) {
+    lines.speak(lineKeyNow());
+  }
+}, 500);
+
+// Edging controls
+function updateEdges() { $('edgeCount').textContent = 'Edges this session: ' + engine.edges; }
+['backoff','edgesMax'].forEach(id => {
+  const el = $(id); el.value = store.get(id, el.value);
+  el.addEventListener('change', () => store.set(id, el.value));
+  el.addEventListener('input', showEdgeVals);
+});
+function showEdgeVals() {
+  $('backoffV').textContent = $('backoff').value + ' s';
+  const m = +$('edgesMax').value;
+  $('edgesV').textContent = m ? m : 'never (keep edging)';
+}
+showEdgeVals();
+$('closeBtn').onclick = () => engine.close();
+$('edgeThen').value = store.get('edgeThen', 'finish');
+$('edgeThen').addEventListener('change', () => store.set('edgeThen', $('edgeThen').value));
+
+// Hold this rhythm
+$('lockBtn').onclick = () => {
+  if (engine.locked) engine.unlock();
+  else if (!engine.lock()) addMsg('sys', 'Start a pattern first, then hold it once it feels right.');
+};
+
+// Position presets
+const PRESET_FIELDS = ['minPos','maxPos','minDur','tiltMax'];
+$('presetSave').onclick = () => {
+  const p = {}; PRESET_FIELDS.forEach(id => p[id] = $(id).value);
+  p.invert = $('invert').checked; p.partner = $('partner').checked;
+  store.set('preset_' + $('presetSel').value, JSON.stringify(p));
+  $('presetStatus').textContent = 'Saved "' + $('presetSel').value + '".';
+};
+$('presetLoad').onclick = () => {
+  const raw = store.get('preset_' + $('presetSel').value, null);
+  if (!raw) { $('presetStatus').textContent = 'Nothing saved for "' + $('presetSel').value + '" yet.'; return; }
+  const p = JSON.parse(raw);
+  PRESET_FIELDS.forEach(id => { if (p[id] != null) { $(id).value = p[id]; store.set(id, p[id]); } });
+  ['invert','partner'].forEach(id => { $(id).checked = !!p[id]; store.set(id, !!p[id]); });
+  showLimits(); updateNow();
+  $('presetStatus').textContent = 'Loaded "' + $('presetSel').value + '".';
+};
+
+// Line editor
+function loadLineEditor() {
+  const k = $('lineKey').value;
+  $('lineText').value = store.get('lines_' + k, '');
+  $('lineCount').textContent = lines.list(k).length + ' lines';
+}
+$('lineKey').onchange = loadLineEditor;
+$('lineText').oninput = () => {
+  store.set('lines_' + $('lineKey').value, $('lineText').value);
+  $('lineCount').textContent = lines.list($('lineKey').value).length + ' lines';
+};
+$('lineTest').onclick = () => {
+  if (!lines.play(lines.pick($('lineKey').value), true)) addMsg('sys', 'No lines or clips for that pattern yet.');
+};
+loadLineEditor();
+
+// ------------------------------------------------------------------
+// Audio clips (e.g. made in ElevenLabs): stored in this browser's
+// database on this device, one set per stage, played at random.
+// ------------------------------------------------------------------
+const clips = {
+  db: null, byKey: {}, playing: false,
+  audio: new Audio(),
+  open() {
+    return new Promise((res) => {
+      try {
+        const r = indexedDB.open('rubjoy', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id', autoIncrement: true });
+        r.onsuccess = () => { this.db = r.result; res(); };
+        r.onerror = () => res();
+      } catch { res(); }
+    });
+  },
+  tx(mode) { return this.db.transaction('clips', mode).objectStore('clips'); },
+  async load() {
+    await this.open();
+    if (!this.db) { $('clipStatus').textContent = 'This browser can\'t store audio clips.'; return; }
+    const req = this.tx('readonly').getAll();
+    req.onsuccess = () => {
+      Object.values(this.byKey).flat().forEach(c => URL.revokeObjectURL(c.url));
+      this.byKey = {};
+      for (const r of req.result) (this.byKey[r.key] ||= []).push({ id: r.id, name: r.name, url: URL.createObjectURL(r.blob) });
+      renderClips();
+    };
+  },
+  add(key, files) {
+    if (!this.db) return;
+    const store = this.tx('readwrite');
+    for (const f of files) store.add({ key, name: f.name, blob: f });
+    store.transaction.oncomplete = () => this.load();
+  },
+  remove(id) {
+    if (!this.db) return;
+    const store = this.tx('readwrite'); store.delete(id);
+    store.transaction.oncomplete = () => this.load();
+  },
+  play(c, interrupt) {
+    if (interrupt) { this.stop(); window.speechSynthesis && speechSynthesis.cancel(); }
+    else if (this.playing) return;
+    this.audio.src = c.url;
+    this.playing = true; speaking = true;
+    this.audio.play().catch(() => { this.playing = false; speaking = false; });
+  },
+  stop() { try { this.audio.pause(); } catch {} this.playing = false; }
+};
+clips.audio.onended = clips.audio.onerror = () => {
+  clips.playing = false; speaking = !!(window.speechSynthesis && speechSynthesis.speaking);
+};
+// iPad/iOS only lets a page play sound after a tap: unlock audio on the first tap.
+document.addEventListener('click', function unlockAudio() {
+  const a = clips.audio;
+  if (a.src) return;
+  a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  a.play().then(() => a.pause()).catch(() => {});
+}, { once: true });
+
+function renderClips() {
+  const k = $('lineKey').value, list = clips.byKey[k] || [];
+  $('clipCount').textContent = list.length + ' clip' + (list.length === 1 ? '' : 's');
+  const box = $('clipList'); box.innerHTML = '';
+  for (const c of list) {
+    const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '4px';
+    const name = document.createElement('span'); name.textContent = c.name; name.style.flex = '1'; name.className = 'status';
+    const play = document.createElement('button'); play.textContent = '▶'; play.onclick = () => clips.play(c, true);
+    const del = document.createElement('button'); del.textContent = 'Remove'; del.onclick = () => clips.remove(c.id);
+    row.append(name, play, del); box.appendChild(row);
+  }
+}
+$('clipFile').addEventListener('change', e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  clips.add($('lineKey').value, files);
+  addMsg('sys', 'Added ' + files.length + ' clip' + (files.length === 1 ? '' : 's') + '.');
+  e.target.value = '';
+});
+$('lineKey').addEventListener('change', renderClips);
+clips.load();
+
+// Voice settings
+['lineGap','rate','pitch','voice'].forEach(id => {
+  const el = $(id); const saved = store.get(id, null);
+  if (saved !== null && id !== 'voice') el.value = saved;
+  el.addEventListener('change', () => store.set(id, el.value));
+});
+function showVoiceVals() {
+  const g = +$('lineGap').value;
+  $('gapV').textContent = g ? g + ' s' : 'off';
+  $('rateV').textContent = (+$('rate').value / 100).toFixed(2);
+  $('pitchV').textContent = (+$('pitch').value / 100).toFixed(2);
+}
+['lineGap','rate','pitch'].forEach(id => $(id).addEventListener('input', showVoiceVals));
+$('lineGap').addEventListener('change', () => lines.schedule());
+showVoiceVals();
+function fillVoices() {
+  if (!window.speechSynthesis) return;
+  const vs = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'));
+  if (!vs.length) return;
+  const want = store.get('voice', '');
+  $('voice').innerHTML = vs.map(v => `<option${v.name === want ? ' selected' : ''}>${v.name}</option>`).join('');
+}
+fillVoices();
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = fillVoices;
+
+// No built-in speech recognition (common in iPad Bluetooth browsers):
+// fall back to the iPad keyboard's dictation into the text box.
+function useDictation() {
+  listening = false;
+  $('micBtn').textContent = '🎤 Speak (keyboard dictation)';
+  $('micBtn').className = 'primary';
+  $('micBtn').onclick = () => { $('typeBox').focus(); };
+  $('dictateHint').style.display = 'block';
+}
+if (!SR) {
+  useDictation();
+} else {
+  rec = new SR();
+  rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = false;
+  rec.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (!e.results[i].isFinal) continue;
+      const t = e.results[i][0].transcript;
+      // Always honour "stop", even while the AI is talking.
+      if (speaking && !/\b(stop|halt|enough|red)\b/i.test(t)) continue; // ignore its own voice
+      if (speaking) speechSynthesis.cancel();
+      handleUser(t);
+    }
+  };
+  rec.onend = () => { if (listening) { try { rec.start(); } catch {} } };
+  rec.onerror = e => {
+    if (e.error === 'service-not-allowed' || e.error === 'audio-capture') {
+      addMsg('sys', 'Live listening isn\'t available in this browser. Use the keyboard\'s 🎤 dictation instead.');
+      useDictation();
+    } else if (e.error === 'not-allowed') {
+      listening = false; setMic(); addMsg('sys', 'Microphone permission was blocked.');
+    }
+  };
+  $('micBtn').onclick = () => {
+    listening = !listening;
+    if (listening) { try { rec.start(); } catch {} addMsg('sys', 'Listening… just talk.'); }
+    else { rec.stop(); addMsg('sys', 'Microphone off.'); }
+    setMic();
+  };
+}
+function setMic() {
+  $('micBtn').textContent = listening ? '🎤 Listening (click to mute)' : '🎤 Start talking';
+  $('micBtn').className = listening ? 'on' : 'primary';
+}
+
+// Send button (handy with iPad dictation)
+$('sendBtn').onclick = () => { handleUser($('typeBox').value); $('typeBox').value = ''; };
+
+// Quick commands: work instantly, no AI needed.
+const QUICK = {
+  slower() { engine.speed = Math.max(0.5, engine.speed * 0.85); return 'Slower.'; },
+  faster() { engine.speed = Math.min(1.5, engine.speed * 1.15); return 'Faster.'; },
+  less()   { engine.range = Math.max(0.2, engine.range - 0.15); return 'Less range.'; },
+  more()   { engine.range = Math.min(1, engine.range + 0.15); return 'More range.'; },
+  hold()   { return engine.lock() ? 'Holding this rhythm.' : (engine.locked ? 'Already holding.' : 'Start a pattern first.'); },
+  close()  { if (engine.pattern !== 'edge') return 'That works in Edging mode.'; engine.close(); return null; }
+};
+document.querySelectorAll('.quick button').forEach(b => b.onclick = () => {
+  const msg = QUICK[b.dataset.q](); updateNow(); if (msg) addMsg('sys', msg);
+});
+
+// Keep the screen awake while the page is open (where the browser allows it),
+// so the iPad doesn't lock mid-session and stop the movement.
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch {}
+}
+document.addEventListener('click', keepAwake, { once: false });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
+addMsg('sys', 'Ready. Add your Mistral key, connect the Rubjoy (or use the simulator), then start talking. Keep this page in front: it stops if you switch away or the screen locks.');
+
+// Stop if the tab is hidden, so movement never runs unattended and choppy.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && engine.pattern) { engine.stop(); addMsg('sys', 'Stopped because the tab was hidden.'); }
+});
+</script>
+</body>
+</html>
